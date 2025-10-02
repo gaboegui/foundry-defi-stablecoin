@@ -36,7 +36,7 @@ contract DSCEngine is ReentrancyGuard {
     error DSCEngine__UserHealthFactorOk();
     error DSCEngine__UserHealthFactorNotImproved();
 
-    uint256 private constant MIN_HEALTH_FACTOR = 1e18;
+    uint256 private constant MIN_HEALTH_FACTOR = 100;
     uint256 private constant LIQUIDATION_THRESHOLD = 50; // This means you need to be 200% over-collateralized
     uint256 private constant LIQUIDATION_PRESCISION = 100;
     uint256 private constant LIQUIDATION_REWARD_BONUS = 10; // precentage of reward
@@ -136,7 +136,7 @@ contract DSCEngine is ReentrancyGuard {
      * @param amountDSCToMint 
      */
     function depositCollateralAndMintDSC(address tokenCollateralContract, 
-        uint256 amountCollateral, uint256 amountDSCToMint) external {
+        uint256 amountCollateral, uint256 amountDSCToMint) public {
             depositCollateral(tokenCollateralContract, amountCollateral);
             mintOurDSC(amountDSCToMint);    
     }
@@ -230,33 +230,38 @@ contract DSCEngine is ReentrancyGuard {
             if (!success) {
                 revert DSCEngine__TransferFailed();
             }
-
     }
 
     /*
      * @notice returns the user account values in USD of minted tokens and collateral 
      * @param user 
      * @return totalDSCMinted 
-     * @return totalCollateralValue 
+     * @return totalCollateralValueInUsd
      */
-    function _getUserAccountValueInfo(address user) private view returns (uint256 totalDSCMinted, uint256 totalCollateralValue) {
-
+    function _getUserAccountValueInfo(address user) private view returns (uint256 totalDSCMinted, uint256 totalCollateralValueInUsd) {
         totalDSCMinted = s_trackDSCMinted[user];
         // total collateral Value deposited
-        totalCollateralValue = getAccountCollateralValue(user);
+        totalCollateralValueInUsd = getAccountCollateralValue(user);
 
-        return (totalDSCMinted, totalCollateralValue);
+        return (totalDSCMinted, totalCollateralValueInUsd);
+    }
+
+    function _userHealthFactor(address user) private view returns (uint256) {
+        (uint256 totalDscMinted, uint256 collateralValueInUsd) = _getUserAccountValueInfo(user);
+        return _calculateHealthFactor(totalDscMinted, collateralValueInUsd);
     }
 
     /*
      * @notice Return how close to liquidation a user is. If user goes below 1, they can get liquidated
      * @param user 
      */
-    function _userHealthFactor(address user) private view returns (uint256){
-        (uint256 totalDSCMinted, uint256 totalCollateralValue) = _getUserAccountValueInfo(user);
+    function _calculateHealthFactor(uint256 totalDSCMinted, uint256 totalCollateralValue) internal pure returns (uint256){
+        //avoids divide by 0
+        if(totalDSCMinted == 0 ){
+            return type(uint256).max;
+        }
         // you need an 100% liquidation extra to avoid liquidation
         uint256 collateralAdjutedForThreshold = (totalCollateralValue * LIQUIDATION_THRESHOLD)/LIQUIDATION_PRESCISION;
-        
         return (collateralAdjutedForThreshold * LIQUIDATION_PRESCISION) / totalDSCMinted;
     }
 
@@ -270,6 +275,11 @@ contract DSCEngine is ReentrancyGuard {
             revert DSCEngine__UserBrokeHealthFactor(user, healthFactor);
         }
 
+    }
+
+    function calculateHealthFactor(uint256 totalDscMinted, uint256 collateralValueInUsd)
+        external pure returns (uint256){
+        return _calculateHealthFactor(totalDscMinted, collateralValueInUsd);
     }
 
     /*
@@ -315,12 +325,38 @@ contract DSCEngine is ReentrancyGuard {
         (,int256 price,,,) = priceFeed.latestRoundData();
         // ( $100e18 *1e18 )  / ( $4000e8 * 1e10 )
         return (debtToCoverInUsd * PRECISION) / ((uint256(price) * ADDITIONAL_FEED_PRECISION));
-
-
     }
 
     function getUserAccountValueInfo(address user) external view returns (uint256 totalDSCMinted, uint256 totalCollateralValue){
         return _getUserAccountValueInfo(user);
     }
+
+    function getUserHealthFactor(address user) external view returns (uint256){
+        return _userHealthFactor(user);
+    }
+
+    function getCollateralTokens() external view returns (address[] memory){
+        return s_collateralTokens;
+    }
+
+    function getMinHealthFactor() external pure returns (uint256){
+        return MIN_HEALTH_FACTOR;
+    }
+
+    function getLiquidationThreshold() external pure returns (uint256){
+        return LIQUIDATION_THRESHOLD;
+    }
+
+    function getAdditionalFeedPrecision() external pure returns (uint256){
+        return ADDITIONAL_FEED_PRECISION;
+    }
+
+    function getPrecision() external pure returns (uint256){
+        return PRECISION;
+    }
+
+    
+
+    
 
 }

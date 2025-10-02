@@ -12,4 +12,10 @@ fs_permissions = [
     {access = "read", path = "./reports"},
 ]
 
+[invariant]
+runs = 128
+depth = 128
+fail_on_reverted = true
+
+
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
