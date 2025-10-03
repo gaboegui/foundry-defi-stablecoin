@@ -7,7 +7,6 @@ import { DescentralizedStableCoin } from "./DescentralizedStableCoin.sol";
 import { AggregatorV3Interface } from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
 import { OracleLib } from "./libraries/OracleLib.sol";
 
-
 /**
  * @title DSCEngine 
  * @author Gabriel Eguiguren P.
@@ -28,6 +27,8 @@ import { OracleLib } from "./libraries/OracleLib.sol";
  */
 contract DSCEngine is ReentrancyGuard {
 
+
+    // Errors //
     error DSCEngine__MustBeGreaterThanZeroAmount();
     error DSCEngine__TokenAddressesAndPriceFeedAddressesAmountsDontMatch();
     error DSCEngine__TokenNotAllowed(address token);
@@ -37,10 +38,12 @@ contract DSCEngine is ReentrancyGuard {
     error DSCEngine__UserHealthFactorOk();
     error DSCEngine__UserHealthFactorNotImproved();
 
-    // Libraries: incorporate the check of frozen prices from Chainlink
+
+    // Libraries //
     using OracleLib for AggregatorV3Interface;
 
 
+    // State Variables //
     uint256 private constant MIN_HEALTH_FACTOR = 100;
     uint256 private constant LIQUIDATION_THRESHOLD = 50; // This means you need to be 200% over-collateralized
     uint256 private constant LIQUIDATION_PRESCISION = 100;
@@ -49,20 +52,58 @@ contract DSCEngine is ReentrancyGuard {
     uint256 private constant ADDITIONAL_FEED_PRECISION = 1e10;
     uint256 private constant FEED_PRECISION = 1e8; //chainlink docs
 
+    /**
+     * @dev Address of the DecentralizedStableCoin contract.
+     */
     DescentralizedStableCoin private immutable i_ourStableCoin;
-    /// @dev If we know exactly how many tokens we have, we could make this immutable!
+    
+    /**
+     * @dev Array of collateral token addresses.
+     */
     address[] private s_collateralTokens;
-    // @dev Mapping of collateral token address to price feed address
+    
+    /**
+     * @dev Mapping of collateral token address to price feed address.
+     */
     mapping(address collateralToken => address priceFeed) private s_priceFeeds;
-    // @dev Amount of collateral deposited by user
+    
+    /**
+     * @dev Amount of collateral deposited by user.
+     */
     mapping(address user => mapping(address collateralToken => uint256 amount)) private s_collateralDeposited;
-    // @dev Amount of DSC minted by user
+    
+    /**
+     * @dev Amount of DSC minted by user.
+     */
     mapping (address user => uint amount) s_trackDSCMinted;
 
 
+    // Events //
+    /**
+     * @notice Emitted when collateral is deposited.
+     * @param user The user who deposited the collateral.
+     * @param token The token that was deposited.
+     * @param amount The amount of the token that was deposited.
+     */
     event CollateralDeposited(address indexed user, address indexed token, uint256 indexed amount);
+    
+    /**
+     * @notice Emitted when collateral is redeemed.
+     * @param redeemedFrom The user who the collateral was redeemed from.
+     * @param redeemedTo The user who the collateral was redeemed to.
+     * @param token The token that was redeemed.
+     * @param amount The amount of the token that was redeemed.
+     */
     event CollateralRedeemed(address indexed redeemedFrom, address indexed redeemedTo, address indexed token, uint256 amount);
 
+
+    // Constructor //
+    /**
+     * @notice Initializes the DSCEngine contract.
+     * @param colateralTokenAddresses The addresses of the collateral tokens.
+     * @param priceFeedAddresses The addresses of the price feed contracts.
+     * @param dscTokenAddress The address of the DecentralizedStableCoin contract.
+     */
     constructor(
         address[] memory colateralTokenAddresses, 
         address[] memory priceFeedAddresses, 
@@ -79,6 +120,12 @@ contract DSCEngine is ReentrancyGuard {
         i_ourStableCoin = DescentralizedStableCoin(dscTokenAddress);
     }
 
+
+    // Modifiers //
+    /**
+     * @notice Checks if the amount is greater than zero.
+     * @param amount The amount to check.
+     */
     modifier moreThanZero (uint256 amount) {
         if (amount == 0) {
             revert DSCEngine__MustBeGreaterThanZeroAmount();
@@ -86,10 +133,10 @@ contract DSCEngine is ReentrancyGuard {
         _;
     }
 
-    /*
-     * Checks if the token is allowed as collateral
-     * @param token 
-     */    
+    /**
+     * @notice Checks if the token is allowed as collateral.
+     * @param token The address of the token to check.
+     */   
     modifier isAllowedToken(address token) {
         if (s_priceFeeds[token] == address(0)) {
             revert DSCEngine__TokenNotAllowed(token);
@@ -97,11 +144,13 @@ contract DSCEngine is ReentrancyGuard {
         _;
     }
 
-    /*
-     * Deposits a collateral token into the system by the user msg.sender
-     * @dev follows CEI patter: Checks (in modifiers) Effects / Interact
-     * @param tokenCollateralContract 
-     * @param amountCollateral  
+
+    // External Functions //
+    /**
+     * @notice Deposits a collateral token into the system by the user msg.sender.
+     * @dev follows CEI patter: Checks (in modifiers) Effects / Interact.
+     * @param tokenCollateralContract The address of the collateral token.
+     * @param amountCollateral The amount of collateral to deposit.
      */
     function depositCollateral(address tokenCollateralContract, 
         uint256 amountCollateral) public 
@@ -119,9 +168,9 @@ contract DSCEngine is ReentrancyGuard {
         }
     }
     
-    /*
-     * @notice Checks if the collateral is enough to mint the new amount 
-     * @param amountDSCToMint 
+    /**
+     * @notice Mints our DSC token if the collateral is enough.
+     * @param amountDSCToMint The amount of DSC to mint.
      */
     function mintOurDSC(uint256 amountDSCToMint) public moreThanZero(amountDSCToMint) {
         s_trackDSCMinted[msg.sender] += amountDSCToMint;
@@ -134,11 +183,11 @@ contract DSCEngine is ReentrancyGuard {
         }   
     }
 
-    /*
-     * @notice This function deposits collateral and mint our Decentralized Stable Coin in one Transaction
-     * @param tokenCollateralContract 
-     * @param amountCollateral 
-     * @param amountDSCToMint 
+    /**
+     * @notice This function deposits collateral and mint our Decentralized Stable Coin in one Transaction.
+     * @param tokenCollateralContract The address of the collateral token.
+     * @param amountCollateral The amount of collateral to deposit.
+     * @param amountDSCToMint The amount of DSC to mint.
      */
     function depositCollateralAndMintDSC(address tokenCollateralContract, 
         uint256 amountCollateral, uint256 amountDSCToMint) public {
@@ -146,10 +195,10 @@ contract DSCEngine is ReentrancyGuard {
             mintOurDSC(amountDSCToMint);    
     }
 
-    /*
-     * @notice Retrieves the collateral checking health factor
-     * @param tokenCollateralContract 
-     * @param amountCollateral 
+    /**
+     * @notice Retrieves the collateral checking health factor.
+     * @param tokenCollateralContract The address of the collateral token.
+     * @param amountCollateral The amount of collateral to redeem.
      */
     function redeemCollateral(address tokenCollateralContract,
         uint256 amountCollateral) public moreThanZero(amountCollateral) nonReentrant {
@@ -158,19 +207,20 @@ contract DSCEngine is ReentrancyGuard {
             _revertIfHealthFactorIsBroken(msg.sender);
     }
 
-    /*
-     * @notice Burns an specific amount of our DSC token
-     * @param amountDSCToBurn 
+    /**
+     * @notice Burns an specific amount of our DSC token.
+     * @param amountDSCToBurn The amount of DSC to burn.
      */
     function burnOurDSC(uint256 amountDSCToBurn) public moreThanZero(amountDSCToBurn) {
         _burnDsc(amountDSCToBurn, msg.sender, msg.sender);
+        _revertIfHealthFactorIsBroken(msg.sender); // health factor should improve after burning
     }
 
-    /*
-     * @notice This function burns DSC and redeems underlying collateral to user in one transaction
-     * @param tokenCollateralContract 
-     * @param amountCollateral 
-     * @param amountDSCToBurn 
+    /**
+     * @notice This function burns DSC and redeems underlying collateral to user in one transaction.
+     * @param tokenCollateralContract The address of the collateral token.
+     * @param amountCollateral The amount of collateral to redeem.
+     * @param amountDSCToBurn The amount of DSC to burn.
      */
     function redeemCollateralAndBurnDSC(address tokenCollateralContract,
         uint256 amountCollateral, uint256 amountDSCToBurn) external {
@@ -179,12 +229,12 @@ contract DSCEngine is ReentrancyGuard {
             redeemCollateral(tokenCollateralContract, amountCollateral);
     }
 
-    /*
+    /**
      * @notice You can partially liquidate a user.
-     * @notice You will get a liquidation reward for liquidate unhealthy user founds
-     * @param collateralToken 
-     * @param user 
-     * @param debtToCover 
+     * @notice You will get a liquidation reward for liquidate unhealthy user founds.
+     * @param collateralToken The address of the collateral token to liquidate.
+     * @param user The address of the user to liquidate.
+     * @param debtToCover The amount of DSC to burn to cover the debt.
      */
     function liquidateUser(address collateralToken, address user, uint256 debtToCover) external
         nonReentrant moreThanZero(debtToCover){
@@ -208,12 +258,13 @@ contract DSCEngine is ReentrancyGuard {
         _revertIfHealthFactorIsBroken(msg.sender);
     }
 
-    //INTERNAL & PRIVATE FUNCTIONS
-    /*
-     * @dev Low-level internal function, dont call directly becuase breaks all General Health Factor 
-     * @param amountDscToBurn 
-     * @param forTheBenefitOf 
-     * @param dscFromUser 
+
+    // Private & Internal Functions //
+    /**
+     * @dev Low-level internal function, dont call directly because it breaks all General Health Factor.
+     * @param amountDscToBurn The amount of DSC to burn.
+     * @param forTheBenefitOf The address of the user that will benefit from the burn.
+     * @param dscFromUser The address of the user that will burn the DSC.
      */
     function _burnDsc(uint256 amountDscToBurn, address forTheBenefitOf, address dscFromUser) private{
         s_trackDSCMinted[forTheBenefitOf] -= amountDscToBurn;
@@ -225,6 +276,13 @@ contract DSCEngine is ReentrancyGuard {
         i_ourStableCoin.burn(amountDscToBurn);
     }
 
+    /**
+     * @dev Low-level internal function to redeem collateral.
+     * @param tokenCollateralContract The address of the collateral token.
+     * @param amountCollateral The amount of collateral to redeem.
+     * @param from The address to redeem from.
+     * @param to The address to redeem to.
+     */
     function _redeemCollateral(address tokenCollateralContract, uint256 amountCollateral,
      address from, address to) private {
             // if there is less than balance an automatic overflow will triger and revert TX
@@ -237,11 +295,11 @@ contract DSCEngine is ReentrancyGuard {
             }
     }
 
-    /*
-     * @notice returns the user account values in USD of minted tokens and collateral 
-     * @param user 
-     * @return totalDSCMinted 
-     * @return totalCollateralValueInUsd
+    /**
+     * @notice returns the user account values in USD of minted tokens and collateral.
+     * @param user The address of the user.
+     * @return totalDSCMinted The total DSC minted by the user.
+     * @return totalCollateralValueInUsd The total collateral value in USD of the user.
      */
     function _getUserAccountValueInfo(address user) private view returns (uint256 totalDSCMinted, uint256 totalCollateralValueInUsd) {
         totalDSCMinted = s_trackDSCMinted[user];
@@ -250,14 +308,21 @@ contract DSCEngine is ReentrancyGuard {
         return (totalDSCMinted, totalCollateralValueInUsd);
     }
 
+    /**
+     * @notice Returns the health factor of the user.
+     * @param user The address of the user.
+     * @return The health factor of the user.
+     */
     function _userHealthFactor(address user) private view returns (uint256) {
         (uint256 totalDscMinted, uint256 collateralValueInUsd) = _getUserAccountValueInfo(user);
         return _calculateHealthFactor(totalDscMinted, collateralValueInUsd);
     }
 
-    /*
-     * @notice Return how close to liquidation a user is. If user goes below 1, they can get liquidated
-     * @param user 
+    /**
+     * @notice Return how close to liquidation a user is. If user goes below 1, they can get liquidated.
+     * @param totalDSCMinted The total DSC minted by the user.
+     * @param totalCollateralValue The total collateral value in USD of the user.
+     * @return The health factor of the user.
      */
     function _calculateHealthFactor(uint256 totalDSCMinted, uint256 totalCollateralValue) internal pure returns (uint256){
         //avoids divide by 0
@@ -269,9 +334,9 @@ contract DSCEngine is ReentrancyGuard {
         return (collateralAdjutedForThreshold * LIQUIDATION_PRESCISION) / totalDSCMinted;
     }
 
-    /*
-     * @notice Trigers the revert action when MIN health factor is broken
-     * @param user 
+    /**
+     * @notice Trigers the revert action when MIN health factor is broken.
+     * @param user The address of the user.
      */
     function _revertIfHealthFactorIsBroken(address user) private view {
         uint256 healthFactor = _userHealthFactor(user);
@@ -281,14 +346,23 @@ contract DSCEngine is ReentrancyGuard {
 
     }
 
+
+    // Public & External View & Pure Functions //
+    /**
+     * @notice Calculates the health factor of the user.
+     * @param totalDscMinted The total DSC minted by the user.
+     * @param collateralValueInUsd The total collateral value in USD of the user.
+     * @return The health factor of the user.
+     */
     function calculateHealthFactor(uint256 totalDscMinted, uint256 collateralValueInUsd)
         external pure returns (uint256){
         return _calculateHealthFactor(totalDscMinted, collateralValueInUsd);
     }
 
-    /*
-     * @notice  Iterates s_collateralDeposited by the user to obtain the total collateral value in USD
-     * @param user 
+    /**
+     * @notice  Iterates s_collateralDeposited by the user to obtain the total collateral value in USD.
+     * @param user The address of the user.
+     * @return totalCollateralValue The total collateral value in USD of the user.
      */
     function getAccountCollateralValue(address user) public view returns (uint256 totalCollateralValue) {
         totalCollateralValue = 0;
@@ -301,10 +375,11 @@ contract DSCEngine is ReentrancyGuard {
         return totalCollateralValue;
     }
     
-    /*
-     * @notice Get ChainLink oracle price of a token in USD and calculate the price
-     * @param token 
-     * @param amount 
+    /**
+     * @notice Get ChainLink oracle price of a token in USD and calculate the price.
+     * @param token The address of the token.
+     * @param amount The amount of the token.
+     * @return totalUsdlValue The total value in USD of the token.
      */
     function getUsdValue(address token, uint256 amount) public view returns (uint256 totalUsdlValue) {
         AggregatorV3Interface priceFeed = AggregatorV3Interface(s_priceFeeds[token]);
@@ -319,10 +394,11 @@ contract DSCEngine is ReentrancyGuard {
         return ((uint256(price) * ADDITIONAL_FEED_PRECISION) * amount) / PRECISION;
     }
 
-    /*
-     * @notice Gets the value on ETH/BTC for a given quantity of USD
-     * @param collateralToken 
-     * @param debtToCoverInUsd 
+    /**
+     * @notice Gets the value on ETH/BTC for a given quantity of USD.
+     * @param collateralToken The address of the collateral token.
+     * @param debtToCoverInUsd The amount of debt to cover in USD.
+     * @return amount The amount of the collateral token.
      */
     function getTokenAmountFromUsd(address collateralToken, uint256 debtToCoverInUsd ) public 
         view returns (uint256 amount) {
@@ -371,9 +447,5 @@ contract DSCEngine is ReentrancyGuard {
     function getPrecision() external pure returns (uint256){
         return PRECISION;
     }
-
-    
-
-    
 
 }

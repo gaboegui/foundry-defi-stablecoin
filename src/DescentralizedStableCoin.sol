@@ -16,16 +16,26 @@ import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
  */
 contract DescentralizedStableCoin is ERC20Burnable, Ownable {
     
+
+    // Errors //
     error DescentralizedStableCoin__AmountMustBeMoreThanZero();
     error DescentralizedStableCoin__BurnAmountMustBeLessThanBalance();
     error DescentralizedStableCoin__NotMintToZeroAddress();
     
+
+    // Constructor //
     constructor() 
         ERC20("GaBo USD Decentralized SC", "G-USDC") 
-        Ownable(msg.sender){}
+        Ownable(msg.sender){
+            // DSCEngine will be the owner of this contract
+        }
 
+
+    // Functions //
     /**
-     * Only DSCEngine can burn tokens (onlyOwner)
+     * @notice Burns an specific amount of our DSC token
+     * @dev Only DSCEngine can burn tokens (onlyOwner)
+     * @param _amount The amount of DSC to burn
      */
     function burn (uint256 _amount) public override onlyOwner {
         uint256 balance = balanceOf(msg.sender);
@@ -38,6 +48,13 @@ contract DescentralizedStableCoin is ERC20Burnable, Ownable {
         super.burn(_amount);
     }
 
+    /**
+     * @notice Mints our DSC token
+     * @dev Only DSCEngine can mint tokens (onlyOwner)
+     * @param _to The address to mint the tokens to
+     * @param _amount The amount of DSC to mint
+     * @return A boolean indicating if the mint was successful
+     */
     function mint(address _to, uint256 _amount) external onlyOwner returns(bool) {
         if (_to == address(0)){
             revert DescentralizedStableCoin__NotMintToZeroAddress();
