@@ -13,7 +13,7 @@
  */ 
 pragma solidity ^0.8.27;
 
-import { Test, console } from "forge-std/Test.sol";
+import { Test } from "forge-std/Test.sol";
 import { StdInvariant } from "forge-std/StdInvariant.sol";
 import { DSCEngine } from "../../src/DSCEngine.sol";
 import { DescentralizedStableCoin } from "../../src/DescentralizedStableCoin.sol";
@@ -21,6 +21,7 @@ import { HelperConfig } from "../../script/HelperConfig.s.sol";
 import { DeployDSC } from "../../script/DeployDSC.s.sol";
 import { Handler } from "./Handler.t.sol";
 import { ERC20Mock } from "../mocks/ERC20Mock.sol";
+import { console } from "forge-std/console.sol";
 
 contract InvariantsTest is StdInvariant, Test {
     
@@ -54,6 +55,7 @@ contract InvariantsTest is StdInvariant, Test {
         uint256 totalCollateral = wethValue + wbtcValue;
 
         console.log("totalSupplyDsc: ", totalSupplyDsc, " totalCollateral: ", totalCollateral);
+        console.log("Times mint called: ", handler.timesMintIsCalled(), " Times redeem called: ", handler.timesRedeemIsCalled());
         assert (totalCollateral >= totalSupplyDsc);
     }
 

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {DescentralizedStableCoin} from "./DescentralizedStableCoin.sol";
-import {AggregatorV3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
+import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import { ReentrancyGuard } from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import { DescentralizedStableCoin } from "./DescentralizedStableCoin.sol";
+import { AggregatorV3Interface } from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
+import { OracleLib } from "./libraries/OracleLib.sol";
 
 
 /**
@@ -35,6 +36,10 @@ contract DSCEngine is ReentrancyGuard {
     error DSCEngine__MintFailed();
     error DSCEngine__UserHealthFactorOk();
     error DSCEngine__UserHealthFactorNotImproved();
+
+    // Libraries: incorporate the check of frozen prices from Chainlink
+    using OracleLib for AggregatorV3Interface;
+
 
     uint256 private constant MIN_HEALTH_FACTOR = 100;
     uint256 private constant LIQUIDATION_THRESHOLD = 50; // This means you need to be 200% over-collateralized
@@ -242,7 +247,6 @@ contract DSCEngine is ReentrancyGuard {
         totalDSCMinted = s_trackDSCMinted[user];
         // total collateral Value deposited
         totalCollateralValueInUsd = getAccountCollateralValue(user);
-
         return (totalDSCMinted, totalCollateralValueInUsd);
     }
 
@@ -304,7 +308,9 @@ contract DSCEngine is ReentrancyGuard {
      */
     function getUsdValue(address token, uint256 amount) public view returns (uint256 totalUsdlValue) {
         AggregatorV3Interface priceFeed = AggregatorV3Interface(s_priceFeeds[token]);
-        (,int256 price,,,) = priceFeed.latestRoundData();
+        
+        //(,int256 price,,,) = priceFeed.latestRoundData();
+        (,int256 price,,,) = priceFeed.checkStaleHaltLatestRoundData(); // from our Oracle Library
         
         // 1 ETH = 4000 USD
         // The returned value from Chainlink will be 4000 * 1e8
@@ -322,12 +328,23 @@ contract DSCEngine is ReentrancyGuard {
         view returns (uint256 amount) {
         
         AggregatorV3Interface priceFeed = AggregatorV3Interface(s_priceFeeds[collateralToken]);
-        (,int256 price,,,) = priceFeed.latestRoundData();
+
+        //(,int256 price,,,) = priceFeed.latestRoundData();
+        (,int256 price,,,) = priceFeed.checkStaleHaltLatestRoundData(); // from our Oracle Library
+        
         // ( $100e18 *1e18 )  / ( $4000e8 * 1e10 )
         return (debtToCoverInUsd * PRECISION) / ((uint256(price) * ADDITIONAL_FEED_PRECISION));
     }
 
-    function getUserAccountValueInfo(address user) external view returns (uint256 totalDSCMinted, uint256 totalCollateralValue){
+    function getCollateralBalanceOfUser(address user, address token) public view returns (uint256) {
+        return s_collateralDeposited[user][token];
+    }
+   
+   function getCollateralTokenPriceFeed(address token) external view returns (address) {
+        return s_priceFeeds[token];
+    }
+        
+    function getUserAccountValueInfo(address user) external view returns (uint256 totalDSCMinted, uint256 totalCollateralValueinUsd){
         return _getUserAccountValueInfo(user);
     }
 
