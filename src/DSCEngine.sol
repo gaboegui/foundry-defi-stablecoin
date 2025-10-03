@@ -38,10 +38,8 @@ contract DSCEngine is ReentrancyGuard {
     error DSCEngine__UserHealthFactorOk();
     error DSCEngine__UserHealthFactorNotImproved();
 
-
     // Libraries //
     using OracleLib for AggregatorV3Interface;
-
 
     // State Variables //
     uint256 private constant MIN_HEALTH_FACTOR = 100;
@@ -77,7 +75,6 @@ contract DSCEngine is ReentrancyGuard {
      */
     mapping (address user => uint amount) s_trackDSCMinted;
 
-
     // Events //
     /**
      * @notice Emitted when collateral is deposited.
@@ -95,7 +92,6 @@ contract DSCEngine is ReentrancyGuard {
      * @param amount The amount of the token that was redeemed.
      */
     event CollateralRedeemed(address indexed redeemedFrom, address indexed redeemedTo, address indexed token, uint256 amount);
-
 
     // Constructor //
     /**
@@ -120,7 +116,6 @@ contract DSCEngine is ReentrancyGuard {
         i_ourStableCoin = DescentralizedStableCoin(dscTokenAddress);
     }
 
-
     // Modifiers //
     /**
      * @notice Checks if the amount is greater than zero.
@@ -143,7 +138,6 @@ contract DSCEngine is ReentrancyGuard {
         }
         _;
     }
-
 
     // External Functions //
     /**
@@ -345,7 +339,6 @@ contract DSCEngine is ReentrancyGuard {
         }
 
     }
-
 
     // Public & External View & Pure Functions //
     /**
